@@ -1,0 +1,11 @@
+{
+  "name": "iso-scenes",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "claude": "tmux -u new -A -s iso -c \"$PWD/scenes\" claude --permission-mode acceptEdits",
+    "test": "node --test tests/*.test.js"
+  }
+}

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Iso scenes</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 28 10 16 17 4 10Z' fill='%23f2c25d'/%3E%3Cpath d='M4 10 16 17V30L4 23Z' fill='%23e4572e'/%3E%3Cpath d='M28 10 16 17V30L28 23Z' fill='%2322305c'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="top-bar">
+    <h1>Iso scenes</h1>
+    <p class="scene-name"><strong id="scene-name"></strong> <span id="scene-state"></span></p>
+    <div class="actions edit-only">
+      <button id="undo" type="button">Undo</button>
+      <button id="save" type="button">Save</button>
+      <button id="save-copy" type="button">Save as copy</button>
+      <button id="open-library" type="button">My scenes</button>
+      <button id="start-drawing" type="button" class="primary">Draw it</button>
+    </div>
+    <div class="actions draw-only">
+      <button id="stop-drawing" type="button">Back to scene</button>
+    </div>
+  </header>
+
+  <aside class="panel edit-only" aria-label="Scene">
+    <button id="new-scene" type="button" class="primary wide">New scene</button>
+
+    <fieldset>
+      <legend>Theme</legend>
+      <div id="themes" class="choices column"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Size</legend>
+      <div id="sizes" class="choices"></div>
+    </fieldset>
+
+    <form id="seed-form">
+      <label for="seed">Seed</label>
+      <div class="row">
+        <input id="seed" type="number" min="0" step="1" required>
+        <button type="submit">Go</button>
+      </div>
+      <p class="hint">The same theme, size and seed always give the same scene.</p>
+    </form>
+
+    <fieldset>
+      <legend>Colors</legend>
+      <div id="palettes" class="choices column"></div>
+      <button id="new-colors" type="button" class="wide">New colors, same layout</button>
+      <div id="times" class="choices"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Extend</legend>
+      <div id="sides" class="sides"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Save as image</legend>
+      <div class="row">
+        <button id="export-png" type="button">PNG</button>
+        <button id="export-svg" type="button">SVG</button>
+      </div>
+    </fieldset>
+  </aside>
+
+  <main class="stage-area">
+    <div id="stage" class="stage"></div>
+    <p id="toast" class="toast" role="status" hidden></p>
+
+    <form id="claude-form" class="claude edit-only">
+      <label for="claude-request">Ask Claude about <span id="claude-scope"></span></label>
+      <div class="row">
+        <input id="claude-request" type="text" maxlength="2000" autocomplete="off" placeholder="Add two more trees at the back">
+        <button id="claude-send" type="submit" class="primary">Send</button>
+      </div>
+      <p id="claude-status" class="hint"></p>
+    </form>
+  </main>
+
+  <aside class="panel edit-only" aria-label="Objects">
+    <section id="marked-panel" hidden>
+      <h2>Marked</h2>
+      <p id="marked-names" class="marked-names"></p>
+      <div class="row">
+        <button id="turn" type="button">Turn</button>
+        <button id="delete" type="button">Delete</button>
+        <button id="clear-marks" type="button">Unmark</button>
+      </div>
+      <fieldset>
+        <legend>Color</legend>
+        <div id="object-colors" class="swatches"></div>
+      </fieldset>
+      <label for="swap">Swap for</label>
+      <select id="swap"></select>
+    </section>
+    <p id="mark-hint" class="hint">Click objects to mark them. Drag them, or use the arrow keys, to move them.</p>
+
+    <section>
+      <h2>Add objects</h2>
+      <label for="group" class="visually-hidden">Object group</label>
+      <select id="group"></select>
+      <div id="catalog" class="catalog"></div>
+    </section>
+  </aside>
+
+  <aside class="panel guide draw-only" aria-label="Drawing steps">
+    <ol id="guide-steps" class="guide-steps"></ol>
+    <p id="guide-hint" class="guide-hint"></p>
+    <div class="row">
+      <button id="guide-back" type="button">Back</button>
+      <button id="guide-next" type="button" class="primary">Next</button>
+    </div>
+
+    <fieldset>
+      <legend>Objects to draw</legend>
+      <div id="guide-counts" class="choices"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Light</legend>
+      <svg class="light-hint" viewBox="0 0 200 96" role="img" aria-label="Light from the upper left: tops are light, left sides medium, right sides dark">
+        <circle cx="30" cy="22" r="11" fill="#f2c25d"/>
+        <path d="M46 30 74 43M68 34.5 74 43 63.5 44" fill="none" stroke="#e0a83a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <g stroke="#22305c" stroke-width="1.5" stroke-linejoin="round">
+          <path d="M112 12 142 29 112 46 82 29Z" fill="#fff"/>
+          <path d="M82 29 112 46V84L82 67Z" fill="#c3cbe0"/>
+          <path d="M142 29 112 46V84L142 67Z" fill="#6f7ba3"/>
+        </g>
+      </svg>
+    </fieldset>
+
+    <fieldset>
+      <legend>Finished scene</legend>
+      <div id="guide-preview" class="guide-preview"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Print on A4</legend>
+      <div class="row">
+        <button id="print-grid" type="button">Iso grid</button>
+        <button id="print-trace" type="button">Scene to trace</button>
+      </div>
+    </fieldset>
+  </aside>
+
+  <dialog id="save-dialog">
+    <form method="dialog" id="save-form">
+      <h2 id="save-title"></h2>
+      <label for="save-name">Name</label>
+      <input id="save-name" type="text" maxlength="60" autocomplete="off" required>
+      <p id="save-error" class="error" role="alert"></p>
+      <div class="row">
+        <button type="button" id="save-cancel">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="library" class="library">
+    <div class="library-head">
+      <h2>My scenes</h2>
+      <button id="close-library" type="button">Close</button>
+    </div>
+    <div id="library-items" class="library-items"></div>
+  </dialog>
+
+  <div id="print-sheet" class="print-sheet"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
