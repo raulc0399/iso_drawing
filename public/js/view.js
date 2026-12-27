@@ -85,10 +85,11 @@ export function visibleShare(area, visible) {
 
 export function objectArea(scene, object) {
   const { x, y, w, d } = footprintOf(object);
-  const z = surfaceHeight(scene, x, y);
+  const { height, altitude = 0 } = OBJECT_TYPES[object.type];
+  const z = surfaceHeight(scene, x, y) + altitude;
   const [left] = project([x, y + d, z]);
   const [right] = project([x + w, y, z]);
-  const [, top] = project([x, y, z + OBJECT_TYPES[object.type].height]);
+  const [, top] = project([x, y, z + height]);
   const [, bottom] = project([x + w, y + d, z]);
 
   return { x: left, y: top, width: right - left, height: bottom - top };

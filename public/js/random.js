@@ -18,6 +18,12 @@ export function createRandom(seed) {
     integer: (min, max) => min + Math.floor(next() * (max - min + 1)),
     pick: (items) => items[Math.floor(next() * items.length)],
     chance: (probability) => next() < probability,
+    // options: [value, weight]
+    pickWeighted: (options) => {
+      let rest = next() * options.reduce((sum, [, weight]) => sum + weight, 0);
+
+      return (options.find(([, weight]) => (rest -= weight) < 0) ?? options.at(-1))[0];
+    },
   };
 }
 

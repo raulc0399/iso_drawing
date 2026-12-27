@@ -243,20 +243,6 @@ export function harborXlLayout(random, size) {
   return random.chance(0.5) ? layout : { ground: transpose(ground), levels: transpose(levels) };
 }
 
-export function desertXlLayout(random, size) {
-  const ground = grid(size, 's');
-  const levels = grid(size, 0);
-  const layout = { ground, levels };
-
-  raiseBackCorner(levels, random, 11);
-  cutCorners(ground, random, { maxCut: CORNER_CUT });
-  addSquares(layout, random, { count: 6, min: 5, max: 9, on: 's', tile: 'v' });
-  addBlobs(layout, random, { count: 4, min: 4, max: 6, on: 's', value: WATER_TILE });
-  addHills(layout, random, 4, 's');
-
-  return layout;
-}
-
 export function spaceXlLayout(random, size) {
   const ground = grid(size, 'm');
   const levels = grid(size, 0);

@@ -93,8 +93,69 @@ function normalOf(points) {
   return length < 1e-9 ? null : normal.map((value) => value / length);
 }
 
-function rectangle(x, y, w, d) {
+export function rectangle(x, y, w, d) {
   return [[x, y], [x + w, y], [x + w, y + d], [x, y + d]];
+}
+
+// Rectangle with a round top, e.g. for windows.
+export function arch(u, v, w, h) {
+  const radius = w / 2;
+  const steps = 6;
+  const curve = Array.from({ length: steps + 1 }, (_, i) => {
+    const angle = (Math.PI * i) / steps;
+
+    return [u + radius + radius * Math.cos(angle), v + h - radius + radius * Math.sin(angle)];
+  });
+
+  return [[u, v], [u + w, v], ...curve];
+}
+
+export function ellipse(u, v, radiusU, radiusV = radiusU, steps = 14) {
+  return Array.from({ length: steps }, (_, i) => {
+    const angle = (2 * Math.PI * i) / steps;
+
+    return [u + radiusU * Math.cos(angle), v + radiusV * Math.sin(angle)];
+  });
+}
+
+// Planes for Pen.panels and Pen.strokes. They turn [u, v] into a point; "out" lifts it off the plane.
+export function frontWall(y) {
+  return { normal: [0, 1, 0], at: ([u, v, out = 0]) => [u, y + out, v] };
+}
+
+export function sideWall(x) {
+  return { normal: [1, 0, 0], at: ([u, v, out = 0]) => [x + out, u, v] };
+}
+
+export function floorPlane(z) {
+  return { normal: [0, 0, 1], at: ([u, v, out = 0]) => [u, v, z + out] };
+}
+
+// Upright plane that faces the viewer, with [x, y, z] at its origin. One unit is as long as UNIT on screen.
+export function screenPlane([x, y, z]) {
+  const across = 0.5 / COS30;
+
+  return { normal: [Math.sqrt(1 / 3), Math.sqrt(1 / 3), Math.sqrt(1 / 3)], at: ([u, v]) => [x + u * across, y - u * across, z + v] };
+}
+
+// Adds points between the given ones along a smooth curve (Catmull-Rom).
+function smoothCurve(points, steps = 4) {
+  return points.flatMap((point, i) => {
+    const next = points[i + 1];
+
+    if (!next) {
+      return [point];
+    }
+
+    const before = points[i - 1] ?? point;
+    const after = points[i + 2] ?? next;
+
+    return Array.from({ length: steps }, (_, step) => {
+      const t = step / steps;
+
+      return point.map((value, axis) => 0.5 * (2 * value + (next[axis] - before[axis]) * t + (2 * before[axis] - 5 * value + 4 * next[axis] - after[axis]) * t ** 2 + (3 * value - before[axis] - 3 * next[axis] + after[axis]) * t ** 3));
+    });
+  });
 }
 
 /**
@@ -102,7 +163,11 @@ function rectangle(x, y, w, d) {
  * Parts must be added back to front: low x/y first, bottom before top.
  * Facing "right" mirrors the object by swapping x and y.
  *
- * Options for every shape: isDetail (only drawn from the "Details" step on).
+ * Options for every shape:
+ *   isDetail   only drawn from the "Details" step on, with a thin outline
+ *   isThin     a main shape that is too small for a thick outline
+ *   isClear    glass or net that does not hide what is behind it in the line drawing
+ *   isMarking  paint on the ground, without an outline in the finished picture
  */
 export class Pen {
   constructor(origin = [0, 0, 0], facing = 'left') {
@@ -124,6 +189,11 @@ export class Pen {
   }
 
   face(points, normal, color, options) {
+    this.faces([points], normal, color, options);
+  }
+
+  // Many polygons with the same direction and color as one part.
+  faces(polygons, normal, color, options) {
     const worldNormal = this.orient(normal);
     const isVisible = worldNormal[0] + worldNormal[1] + worldNormal[2] > 1e-6;
 
@@ -131,7 +201,13 @@ export class Pen {
       return;
     }
 
-    this.add({ d: pathFrom(points.map((point) => this.toWorld(point))), color, light: lightFor(worldNormal) }, options);
+    const d = polygons.map((points) => pathFrom(points.map((point) => this.toWorld(point)))).join('');
+    this.add({ d, color, light: lightFor(worldNormal) }, options);
+  }
+
+  // Many shapes of [u, v] points on one plane as one part, e.g. all windows of a wall.
+  panels(plane, shapes, color, options) {
+    this.faces(shapes.map((shape) => shape.map(plane.at)), plane.normal, color, { isDetail: true, ...options });
   }
 
   // Draws the visible faces of a convex solid. faces: [{ points, color }]
@@ -166,6 +242,71 @@ export class Pen {
   box(x, y, z, w, d, h, color, options) {
     const outline = rectangle(x, y, w, d);
     this.loft(outline, outline, z, z + h, color, options);
+  }
+
+  // Many boxes [x, y, z, w, d, h] of one color as three parts. They must not hide each other.
+  boxes(list, color, { topColor = color, ...options } = {}) {
+    this.faces(list.map(([x, y, z, w, d, h]) => rectangle(x, y, w, d).map(([px, py]) => [px, py, z + h])), [0, 0, 1], topColor, options);
+    this.faces(list.map(([x, y, z, w, d, h]) => rectangle(y, z, d, h).map(sideWall(x + w).at)), [1, 0, 0], color, options);
+    this.faces(list.map(([x, y, z, w, d, h]) => rectangle(x, z, w, h).map(frontWall(y + d).at)), [0, 1, 0], color, options);
+  }
+
+  // Solid with the same outline along its whole depth, e.g. a car body.
+  // contour: [x, z] points over the top, from the lowest x to the highest x.
+  extrude(contour, y, d, color, options) {
+    contour.slice(1).forEach(([x, z], i) => {
+      const [startX, startZ] = contour[i];
+      const length = Math.hypot(x - startX, z - startZ);
+
+      this.face([[startX, y, startZ], [x, y, z], [x, y + d, z], [startX, y + d, startZ]], [(startZ - z) / length, 0, (x - startX) / length], color, options);
+    });
+
+    this.face(contour.map(frontWall(y + d).at), [0, 1, 0], color, options);
+  }
+
+  /**
+   * Round body around the axis "x" or "z" through center, e.g. a balloon.
+   * profile: [position on the axis, radius] from the start to the end of the axis.
+   * colors: one per stripe, the stripes run from end to end.
+   */
+  roundBody(axis, center, profile, colors, options) {
+    const at = (position, radius, angle) => {
+      const across = [radius * Math.cos(angle), radius * Math.sin(angle)];
+      const offset = axis === 'x' ? [position, ...across] : [...across, position];
+
+      return offset.map((value, i) => value + center[i]);
+    };
+
+    // The viewer looks along [-1, -1, -1], so the visible half is centered on 45 degrees.
+    const middle = Math.PI / 4;
+    const curve = smoothCurve(profile);
+    const visible = curve.map(([position, radius], i) => {
+      const [before, after] = [curve[i - 1] ?? curve[i], curve[i + 1] ?? curve[i]];
+      const slope = (before[1] - after[1]) / (after[0] - before[0]);
+
+      return { position, radius, reach: Math.acos(Math.max(-1, Math.min(1, -slope / Math.SQRT2))) };
+    });
+    const pointOn = ({ position, radius, reach }, angle) => at(position, radius, middle + Math.max(-reach, Math.min(reach, angle - middle)));
+    const strip = (start, end, rings = visible) => {
+      const edge = (angle) => rings.map((ring) => pointOn(ring, angle));
+      const opening = [0.75, 0.5, 0.25].map((share) => pointOn(rings[0], start + (end - start) * share));
+
+      return [...edge(start), ...edge(end).reverse(), ...opening];
+    };
+
+    const first = middle - Math.PI;
+    const step = (2 * Math.PI) / colors.length;
+    const silhouette = strip(first, first + 2 * Math.PI, visible.filter(({ reach }) => reach > 0 && reach < Math.PI));
+    this.faces([silhouette], [0, 0, 1], colors[0], options);
+
+    for (const color of new Set(colors)) {
+      const strips = colors.flatMap((other, i) => (other === color ? [strip(first + i * step, first + (i + 1) * step)] : []));
+      this.faces(strips, [0, 0, 1], color, { ...options, isDetail: true, light: 1 });
+    }
+
+    const isShadowAfter = axis === 'z' && this.isMirrored;
+    const shadow = isShadowAfter ? strip(middle + Math.PI * 0.22, middle + Math.PI * 0.6) : strip(middle - Math.PI * 0.6, middle - Math.PI * 0.22);
+    this.faces([shadow], [0, 0, 1], colors[0], { ...options, light: ROUND_SHADOW, isRoundShadow: true, hasOutline: false });
   }
 
   // Box that gets narrower towards the top. An inset of half the width gives a pyramid or hip roof.
@@ -261,7 +402,18 @@ export class Pen {
   }
 
   line(points, color, width, options) {
-    this.add({ kind: 'line', d: pathFrom(points.map((point) => this.toWorld(point)), false), color, width }, options);
+    this.lines([points], color, width, options);
+  }
+
+  // Many lines of one color as one part.
+  lines(list, color, width, options) {
+    const d = list.map((points) => pathFrom(points.map((point) => this.toWorld(point)), false)).join('');
+    this.add({ kind: 'line', d, color, width }, options);
+  }
+
+  // Many lines of [u, v] points on one plane as one part.
+  strokes(plane, list, color, width, options) {
+    this.lines(list.map((points) => points.map(plane.at)), color, width, { isDetail: true, ...options });
   }
 
   // Soft light around a lamp, only drawn at night.

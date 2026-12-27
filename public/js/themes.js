@@ -1,6 +1,8 @@
+import { cityLayout, continueCity } from './city-layout.js';
+import { populateCity } from './city-objects.js';
 import { cutCorners, fillArea, grid, transpose } from './layout-tools.js';
 import { WATER_TILE } from './terrain.js';
-import { desertXlLayout, harborXlLayout, roomXlLayout, spaceXlLayout, villageXlLayout } from './xl-layouts.js';
+import { harborXlLayout, roomXlLayout, spaceXlLayout, villageXlLayout } from './xl-layouts.js';
 
 /**
  * Each theme has:
@@ -13,6 +15,15 @@ import { desertXlLayout, harborXlLayout, roomXlLayout, spaceXlLayout, villageXlL
  *   districts  kinds of districts, each a list like objects. Here the average is for 64 tiles
  *              the object is allowed on, so "on" a small quay does not crowd it.
  *
+ * A theme with a fixed structure has these instead of object lists:
+ *   populate(scene, random, area)  returns the scene with objects on the free tiles of the area
+ *   continueLines(lines)           returns two new tiles for the start of every line, to extend the scene
+ *
+ * How a theme is drawn:
+ *   hasWalls     back walls of a room
+ *   hasOutlines  thin dark lines around all shapes
+ *   isFullBleed  a thin base with cut edges instead of a floating island
+ *
  * Object options:
  *   on           only on these tile letters
  *   atWall       with its back against a room wall
@@ -22,6 +33,8 @@ import { desertXlLayout, harborXlLayout, roomXlLayout, spaceXlLayout, villageXlL
 
 // A room of the normal XL size would be one huge empty hall.
 const ROOM_XL_SIDE = 16;
+// Divisible by the length of the elevated track, so the railway ends at both edges.
+const CITY_XL_SIDE = 39;
 
 const VILLAGE_SQUARE = [
   ['well', 3, { on: 'v' }],
@@ -148,13 +161,6 @@ const HARBOR_DISTRICTS = [
     ['tree', 4, { on: 'g' }],
     ['lamp', 2, { on: 'vg', faces: 'p' }],
   ],
-];
-
-const DESERT_DISTRICTS = [
-  [['pyramid', 1, { on: 's' }], ['column', 9, { on: 'v' }], ['obelisk', 2], ['cactus', 5, { on: 's' }], ['rock', 5, { on: 's' }], ['urns', 3]],
-  [['temple', 1.5], ['arch', 1.2], ['column', 9, { on: 'v' }], ['broken-column', 4], ['palm', 5, { on: 's' }], ['urns', 3]],
-  [['tent', 3, { on: 's' }], ['broken-column', 5, { on: 'v' }], ['palm', 9, { on: 's', isClustered: true }], ['urns', 4], ['rock', 2, { on: 's' }]],
-  [['arch', 1], ['obelisk', 1], ['column', 6, { on: 'v' }], ['cactus', 9, { on: 's' }], ['rock', 7, { on: 's', isClustered: true }]],
 ];
 
 const ROOM_DISTRICTS = [
@@ -327,26 +333,6 @@ function harborLayout(random, size) {
   return { ground: transpose(ground), levels: transpose(levels) };
 }
 
-function desertLayout(random, size) {
-  const ground = grid(size, 's');
-  const levels = grid(size, 0);
-  const plaza = random.integer(3, Math.max(3, size - 4));
-
-  raiseBack(levels, random);
-  fillArea(ground, random.integer(1, size - plaza - 1), random.integer(1, size - plaza - 1), plaza, plaza - 1, 'v');
-
-  if (random.chance(0.6)) {
-    const x = size - random.integer(3, 4);
-    const y = size - random.integer(3, 4);
-    fillArea(ground, x, y, 2, 2, WATER_TILE);
-    fillArea(levels, x, y, 2, 2, 0);
-  }
-
-  cutCorners(ground, random);
-
-  return { ground, levels };
-}
-
 function roomLayout(random, size) {
   const ground = grid(size, 'f');
   const width = random.integer(3, size - 3);
@@ -415,24 +401,14 @@ export const THEMES = {
       ['rock', 0.8, { on: 'g' }],
     ],
   },
-  desert: {
-    label: 'Desert ruins',
-    layout: desertLayout,
-    xlLayout: desertXlLayout,
-    districts: DESERT_DISTRICTS,
-    objects: [
-      ['pyramid', 0.7, { on: 's' }],
-      ['temple', 0.8],
-      ['arch', 0.7],
-      ['tent', 0.8, { on: 's' }],
-      ['obelisk', 1],
-      ['column', 2.4, { on: 'v' }],
-      ['broken-column', 2],
-      ['palm', 3, { on: 's' }],
-      ['cactus', 2.2, { on: 's' }],
-      ['urns', 1.4],
-      ['rock', 1.6, { on: 's' }],
-    ],
+  city: {
+    label: 'City',
+    layout: cityLayout,
+    xlSide: CITY_XL_SIDE,
+    populate: populateCity,
+    continueLines: continueCity,
+    hasOutlines: true,
+    isFullBleed: true,
   },
   room: {
     label: 'Cozy room',

@@ -13,6 +13,10 @@ export const TILES = {
   r: 'rug',
   m: 'moon',
   a: 'pad',
+  d: 'road',
+  x: 'crossing',
+  n: 'sidewalk',
+  l: 'park',
 };
 
 export const LEVEL_HEIGHT = 0.5;

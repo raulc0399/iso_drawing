@@ -1,17 +1,25 @@
-import { nightTint, shade } from './color.js';
-import { baseHeight, tileParts, wallParts } from './ground.js';
-import { Pen, UNIT, project } from './iso.js';
+import { deepen, nightTint, shade } from './color.js';
+import { baseHeight, isFullBleed, tileParts, wallParts } from './ground.js';
+import { Pen, UNIT, floorPlane, project } from './iso.js';
 import { OBJECT_TYPES, colorRoleOf } from './objects/index.js';
-import { footprintOf, groundDepth, groundWidth, paletteOf, surfaceHeight, tileAt } from './scene.js';
+import { isDrivingAway } from './roads.js';
+import { footprintOf, groundDepth, groundWidth, isFlying, paletteOf, surfaceHeight, tileAt } from './scene.js';
 import { EMPTY_TILE, WALL_HEIGHT, WALL_THICKNESS } from './terrain.js';
 import { THEMES } from './themes.js';
 
 export const PAPER = '#ffffff';
 
 const NIGHT_BACKGROUND = '#12183c';
-const NIGHT_LIGHTS = { window: '#ffd27a', lamp: '#fff0b0', fire: '#ff9a45' };
+const NIGHT_LIGHTS = { window: '#ffd27a', lamp: '#fff0b0', fire: '#ff9a45', signalRed: '#ff5a48', signalGreen: '#5ff08c', tailLight: '#ff4a3d' };
 const GROUND_SHADOW_DROP = 1.1;
 const SCENE_PADDING = UNIT * 0.8;
+
+const OUTLINE_COLORS = { day: '#211c2b', night: '#070a1c' };
+const OUTLINE_WIDTH = 0.95;
+const DETAIL_OUTLINE_WIDTH = 0.45;
+
+// Radius of the shadow below a flying object, relative to its size. Several layers make a soft edge.
+const FLYING_SHADOW_SIZES = [0.42, 0.34, 0.24];
 
 const HATCH_LIGHT_LIMIT = 0.93;
 const HATCH_DARK_LIMIT = 0.75;
@@ -26,8 +34,21 @@ export function hatchDefs(color) {
   return hatchPattern('hatch-light', 7, color) + hatchPattern('hatch-dark', 3.2, color);
 }
 
-function objectOrigin(scene, { x, y }) {
-  return [x, y, surfaceHeight(scene, x, y)];
+function altitudeOf({ type }) {
+  return OBJECT_TYPES[type].altitude ?? 0;
+}
+
+function objectOrigin(scene, object) {
+  const { x, y } = object;
+
+  return [x, y, surfaceHeight(scene, x, y) + altitudeOf(object)];
+}
+
+// The number in the id picks the variant, so an object keeps its look when it moves.
+function variantOf({ id, type }) {
+  const { variants } = OBJECT_TYPES[type];
+
+  return variants?.[Number(id.match(/\d{1,9}$/)?.[0] ?? 0) % variants.length];
 }
 
 function objectParts(scene, object) {
@@ -35,7 +56,7 @@ function objectParts(scene, object) {
   const type = OBJECT_TYPES[object.type];
   const [w, d] = type.size;
 
-  if (type.hasShadow !== false && type.surface !== 'water') {
+  if (type.hasShadow !== false && type.surface !== 'water' && !type.isFlying) {
     const isSmall = w * d === 1;
 
     if (isSmall) {
@@ -48,14 +69,15 @@ function objectParts(scene, object) {
     }
   }
 
-  type.build(pen);
+  type.build(pen, { variant: variantOf(object), isAway: Boolean(type.isVehicle) && isDrivingAway(scene, object) });
 
   return pen.parts;
 }
 
 export function boxParts(scene, object) {
   const pen = new Pen(objectOrigin(scene, object), object.facing);
-  const { size: [w, d], height } = OBJECT_TYPES[object.type];
+  const { size: [w, d] } = OBJECT_TYPES[object.type];
+  const height = variantOf(object)?.height ?? OBJECT_TYPES[object.type].height;
   pen.box(0, 0, 0, w, d, height, 'white');
 
   return pen.parts;
@@ -121,7 +143,7 @@ function tilesOf(scene) {
 export function boundsOf(scene, { hasGroundShadow = true } = {}) {
   const width = groundWidth(scene);
   const depth = groundDepth(scene);
-  const base = baseHeight(scene) - (hasGroundShadow ? GROUND_SHADOW_DROP : 0);
+  const base = baseHeight(scene) - (hasGroundShadow && !isFullBleed(scene) ? GROUND_SHADOW_DROP : 0);
   const points = [[0, 0, 0], [width, 0, base], [0, depth, base], [width, depth, base]];
 
   if (THEMES[scene.theme].hasWalls) {
@@ -129,7 +151,8 @@ export function boundsOf(scene, { hasGroundShadow = true } = {}) {
   }
 
   for (const object of scene.objects) {
-    points.push([object.x, object.y, surfaceHeight(scene, object.x, object.y) + OBJECT_TYPES[object.type].height]);
+    const [x, y, z] = objectOrigin(scene, object);
+    points.push([x, y, z + OBJECT_TYPES[object.type].height]);
   }
 
   return boundsAround(points, SCENE_PADDING);
@@ -152,10 +175,17 @@ function boundsAround(points, padding) {
 function colorStyle(scene) {
   const { colors, background, ...lists } = paletteOf(scene);
   const isNight = scene.time === 'night';
+  const { hasOutlines } = THEMES[scene.theme];
+  const outlineColor = OUTLINE_COLORS[scene.time];
+  const applyLight = hasOutlines ? deepen : shade;
 
   return (part, object) => {
-    if (part.isInkOnly || (part.kind === 'glow' && !isNight)) {
+    if ((part.isInkOnly && !hasOutlines) || (part.kind === 'glow' && !isNight)) {
       return null;
+    }
+
+    if (part.isInkOnly) {
+      return `fill="none" stroke="${outlineColor}" stroke-width="${OUTLINE_WIDTH}" stroke-linecap="round"`;
     }
 
     if (part.kind === 'glow') {
@@ -166,13 +196,22 @@ function colorStyle(scene) {
       return 'fill="#2a2450" fill-opacity=".16"';
     }
 
+    // Lets the outline below it show through.
+    if (part.isRoundShadow && hasOutlines) {
+      return 'fill="#2a2450" fill-opacity=".24"';
+    }
+
     const isLit = isNight && part.color in NIGHT_LIGHTS;
     const base = part.color === 'main' ? objectColor(object, lists) : colors[part.color];
     const tinted = isNight ? nightTint(base) : base;
-    const color = isLit ? NIGHT_LIGHTS[part.color] : shade(tinted, part.light ?? 1);
+    const color = isLit ? NIGHT_LIGHTS[part.color] : applyLight(tinted, part.light ?? 1);
 
     if (part.kind === 'line') {
       return `fill="none" stroke="${color}" stroke-width="${part.width}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="${part.opacity ?? 1}"`;
+    }
+
+    if (hasOutlines && part.hasOutline && !part.isMarking) {
+      return `fill="${color}" stroke="${outlineColor}" stroke-width="${part.isDetail || part.isThin ? DETAIL_OUTLINE_WIDTH : OUTLINE_WIDTH}" stroke-linejoin="round" opacity="${part.opacity ?? 1}"`;
     }
 
     // The thin stroke in the same color closes hairline gaps between neighboring faces.
@@ -199,7 +238,7 @@ export function inkStyle({ outline, detail = null, isHatched = false, width = 1.
     const needsHatching = part.kind === 'shadow' || part.isRoundShadow;
     const color = part.isDetail && part.kind !== 'shadow' ? detail : outline;
 
-    if (part.kind === 'glow' || !color || (needsHatching && !isHatched)) {
+    if (part.kind === 'glow' || !color || (needsHatching && !isHatched) || (part.isClear && !part.hasOutline)) {
       return null;
     }
 
@@ -212,6 +251,10 @@ export function inkStyle({ outline, detail = null, isHatched = false, width = 1.
     if (part.kind === 'line') {
       // Ground texture such as boards stays fainter than the objects on it.
       return `fill="none" stroke="${color}" stroke-width="${part.opacity ? lineWidth / 2 : lineWidth}" stroke-opacity="${part.opacity ? 0.6 : 1}" stroke-linecap="round" stroke-linejoin="round"`;
+    }
+
+    if (part.isClear) {
+      return `fill="none" stroke="${color}" stroke-width="${lineWidth}" stroke-linejoin="round"`;
     }
 
     const fill = isHatched ? hatchFill(part.light) : PAPER;
@@ -232,17 +275,60 @@ function paint(parts, style, object) {
   }).join('');
 }
 
+// The part of an ellipse that lies on the tile from 0 to 1, or null.
+function ellipseOnTile(centerX, centerY, radiusX, radiusY) {
+  const steps = 8;
+  const start = Math.max(0, centerX - radiusX);
+  const end = Math.min(1, centerX + radiusX);
+
+  if (start >= end || centerY + radiusY <= 0 || centerY - radiusY >= 1) {
+    return null;
+  }
+
+  const edge = (direction) => Array.from({ length: steps + 1 }, (_, i) => {
+    const x = start + ((end - start) * i) / steps;
+    const y = centerY + direction * radiusY * Math.sqrt(Math.max(0, 1 - ((x - centerX) / radiusX) ** 2));
+
+    return [x, Math.max(0, Math.min(1, y))];
+  });
+
+  return [...edge(-1), ...edge(1).reverse()];
+}
+
+// The shadow of flying objects on one tile. Each tile draws its own piece, so buildings stand on top of it.
+function flyingShadowParts(scene, flyingObjects, { x, y }) {
+  const pen = new Pen([x, y, surfaceHeight(scene, x, y)]);
+
+  for (const object of flyingObjects) {
+    const { x: left, y: back, w, d } = footprintOf(object);
+
+    for (const size of FLYING_SHADOW_SIZES) {
+      const piece = ellipseOnTile(left + w / 2 - x, back + d / 2 - y, w * size, d * size);
+
+      if (piece) {
+        pen.panels(floorPlane(0), [piece], 'shadow', { kind: 'shadow' });
+      }
+    }
+  }
+
+  return pen.parts;
+}
+
 // Draws ground, walls and objects back to front with the given style.
 export function paintScene(scene, style, partsOf = objectParts) {
   const tiles = tilesOf(scene).map((area) => ({ area }));
   const objects = scene.objects.map((object) => ({ area: footprintOf(object), object }));
+  const standing = objects.filter(({ object }) => !isFlying(object));
+  const flying = objects.filter(({ object }) => isFlying(object));
+  const flyingObjects = flying.map(({ object }) => object);
 
-  const drawn = sortByDepth([...tiles, ...objects]).map(({ area, object }) => {
+  // Flying objects come last, so no building hides them.
+  const drawn = [...sortByDepth([...tiles, ...standing]), ...sortByDepth(flying)].map(({ area, object }) => {
     if (object) {
       return `<g data-id="${escapeAttribute(object.id)}">${paint(partsOf(scene, object), style, object)}</g>`;
     }
 
-    return `<g data-tile="${area.x},${area.y}">${paint(tileParts(scene, area.x, area.y), style)}</g>`;
+    return `<g data-tile="${area.x},${area.y}">${paint([...tileParts(scene, area.x, area.y), ...flyingShadowParts(scene, flyingObjects, area)], style)}</g>`;
   });
 
   return paint(wallParts(scene), style) + drawn.join('');
@@ -257,6 +343,10 @@ export function backgroundOf(scene) {
 }
 
 function groundShadow(scene) {
+  if (isFullBleed(scene)) {
+    return '';
+  }
+
   const pen = new Pen();
   const z = baseHeight(scene) - GROUND_SHADOW_DROP;
 
@@ -281,20 +371,30 @@ export function renderScene(scene, { hasBackground = false, overlay = '' } = {})
   return svgDocument(boundsOf(scene), content, { defs, background: hasBackground ? backgroundOf(scene) : null });
 }
 
+// The tiles below a flying object, as it is hard to see where it is.
+function groundOutline(scene, object) {
+  const { x, y, w, d } = footprintOf(object);
+  const pen = new Pen([x, y, surfaceHeight(scene, x, y)]);
+  pen.top(0, 0, 0, w, d, 'white');
+
+  return pen.parts;
+}
+
 // Dashed boxes around marked objects.
 export function renderMarks(scene, ids, color) {
   return scene.objects.filter(({ id }) => ids.includes(id)).map((object) => {
-    const outline = boxParts(scene, object).map(({ d }) => d).join('');
+    const parts = [...boxParts(scene, object), ...(isFlying(object) ? groundOutline(scene, object) : [])];
+    const outline = parts.map(({ d }) => d).join('');
 
     return `<path d="${outline}" fill="${color}" fill-opacity=".08" stroke="${color}" stroke-width="2" stroke-dasharray="6 4" stroke-linejoin="round" pointer-events="none"/>`;
   }).join('');
 }
 
 export function renderObject(scene, type, color = 0) {
-  const { size: [w, d], height } = OBJECT_TYPES[type];
+  const { size: [w, d], height, altitude = 0 } = OBJECT_TYPES[type];
   const object = { id: type, type, x: 0, y: 0, facing: 'left', color };
   const plain = { ...scene, time: 'day', ground: ['.'], levels: ['0'], objects: [] };
-  const bounds = boundsAround([[0, 0, height], [w, 0, 0], [0, d, 0], [w, d, 0]], UNIT * 0.15);
+  const bounds = boundsAround([[0, 0, altitude + height], [w, 0, altitude], [0, d, altitude], [w, d, altitude]], UNIT * 0.15);
 
   return svgDocument(bounds, paint(objectParts(plain, object), colorStyle(plain), object));
 }

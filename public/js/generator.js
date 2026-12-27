@@ -46,7 +46,12 @@ function placeStairs(scene, random) {
 }
 
 function placeThemeObjects(scene, random, area) {
-  const { objects, districts = [objects] } = THEMES[scene.theme];
+  const { objects, districts = [objects], populate } = THEMES[scene.theme];
+
+  if (populate) {
+    return populate(scene, random, area);
+  }
+
   const occupancy = occupancyOf(scene);
 
   if (SIZES[scene.size]?.hasDistricts) {
@@ -76,8 +81,12 @@ export function shuffleColors(scene, seed) {
   return { ...recolored, objects: scene.objects.map((object) => ({ ...object, color: random.integer(0, colorsFor(recolored, object.type).length - 1) })) };
 }
 
-// Continues one line of tiles beyond its first cell and closes gaps such as cut corners.
-function extendLine(tiles, levels) {
+// Continues one line beyond its first cell, with the given tiles or with more of the same. That also closes gaps such as cut corners.
+function extendLine(tiles, levels, newTiles) {
+  if (newTiles) {
+    return { tiles: [...newTiles, ...tiles], levels: [...newTiles.map(() => 0), ...levels] };
+  }
+
   const first = tiles.findIndex((tile) => tile !== EMPTY_TILE);
 
   if (first === -1) {
@@ -124,7 +133,8 @@ export function extendScene(scene, side) {
     return null;
   }
 
-  const extended = lines.map((tiles, i) => extendLine(tiles, lineLevels[i]));
+  const newTiles = THEMES[scene.theme].continueLines?.(lines);
+  const extended = lines.map((tiles, i) => extendLine(tiles, lineLevels[i], newTiles?.[i]));
   const ground = toRows(fromStart(extended.map(({ tiles }) => tiles)));
   const levels = toRows(fromStart(extended.map((line) => line.levels)));
   const shiftX = side === 'backLeft' ? EXTEND_STEP : 0;

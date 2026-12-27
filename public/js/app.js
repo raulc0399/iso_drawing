@@ -17,7 +17,7 @@ import { THEMES } from './themes.js';
 const TOAST_MS = 4500;
 const ARROW_MOVES = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
 const TIME_LABELS = { day: 'Day', night: 'Night' };
-const GROUP_LABELS = { nature: 'Nature and streets' };
+const GROUP_LABELS = { nature: 'Nature and streets', city: 'City buildings', streets: 'City streets' };
 const DEFAULT_SIZE = 'medium';
 const ZOOM_STEP = 1.5;
 

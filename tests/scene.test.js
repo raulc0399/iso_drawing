@@ -24,7 +24,7 @@ const SEEDED_SIZES = ['small', 'medium', 'large'];
 const SCENE_HASHES = {
   village: 'df0bd2f9722e5598',
   harbor: 'd54e0804321e031a',
-  desert: '5451583aca452423',
+  city: '8bfa08154d7dee83',
   room: '1d62999864397466',
   space: '50ad46c4436eb7ae',
 };
@@ -70,15 +70,17 @@ test('small, medium and large scenes never change for a seed', () => {
   }
 });
 
-test('XL scenes have 40 tiles per side and rooms 16', () => {
+test('XL scenes have 40 tiles per side, cities 39 and rooms 16', () => {
+  const sides = { city: 39, room: 16 };
+
   for (const scene of xlScenes) {
-    const side = THEMES[scene.theme].hasWalls ? 16 : 40;
+    const side = sides[scene.theme] ?? 40;
     assert.deepEqual([groundWidth(scene), groundDepth(scene)], [side, side], nameOf(scene));
   }
 });
 
-test('XL scenes have objects in every district that is not mostly water or path', () => {
-  const isOpen = (tile) => !'wp.'.includes(tile);
+test('XL scenes have objects in every district that is not mostly water, path or road', () => {
+  const isOpen = (tile) => !'wpdx.'.includes(tile);
 
   for (const scene of xlScenes) {
     const { ground, objects } = scene;

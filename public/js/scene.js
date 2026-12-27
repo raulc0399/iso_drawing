@@ -41,6 +41,10 @@ export function cellsOf({ x, y, w, d }) {
   return Array.from({ length: w * d }, (_, i) => [x + (i % w), y + Math.floor(i / w)]);
 }
 
+export function isFlying({ type }) {
+  return Boolean(OBJECT_TYPES[type].isFlying);
+}
+
 function isOverlapping(a, b) {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.d && b.y < a.y + a.d;
 }
@@ -52,6 +56,10 @@ export function groundProblem(scene, object) {
 
   if (cells.some(([x, y]) => tileAt(scene, x, y) === EMPTY_TILE)) {
     return 'is not completely on the ground';
+  }
+
+  if (isFlying(object)) {
+    return null;
   }
 
   if (cells.some(([x, y]) => (tileAt(scene, x, y) === WATER_TILE) !== needsWater)) {
@@ -73,8 +81,9 @@ export function placementProblem(scene, object, ignoredIds = []) {
     return problem;
   }
 
+  // Flying objects may be above anything on the ground, but not in the way of each other.
   const footprint = footprintOf(object);
-  const blocker = scene.objects.find((other) => other.id !== object.id && !ignoredIds.includes(other.id) && isOverlapping(footprint, footprintOf(other)));
+  const blocker = scene.objects.find((other) => other.id !== object.id && !ignoredIds.includes(other.id) && isFlying(other) === isFlying(object) && isOverlapping(footprint, footprintOf(other)));
 
   return blocker ? `overlaps ${blocker.id}` : null;
 }

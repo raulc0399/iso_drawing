@@ -1,5 +1,5 @@
 import { OBJECT_TYPES } from './objects/index.js';
-import { FACINGS, addObject, cellsOf, colorsFor, footprintOf, groundProblem, tileAt } from './scene.js';
+import { FACINGS, addObject, cellsOf, colorsFor, footprintOf, groundProblem, isFlying, tileAt } from './scene.js';
 import { EMPTY_TILE, WATER_TILE } from './terrain.js';
 
 const PATH_TILE = 'p';
@@ -14,7 +14,7 @@ const cellKey = (x, y) => `${x},${y}`;
 // Which object type covers which tile, so free spots are found without looking at every object.
 export function occupancyOf(scene) {
   const occupancy = new Map();
-  scene.objects.forEach((object) => occupy(occupancy, object));
+  scene.objects.filter((object) => !isFlying(object)).forEach((object) => occupy(occupancy, object));
 
   return occupancy;
 }
