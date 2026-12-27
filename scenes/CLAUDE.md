@@ -35,7 +35,7 @@ On screen `x` runs to the lower right and `y` to the lower left. Low `x` and `y`
 - All covered tiles need ground and the same level. Objects must not overlap.
 - Objects marked (water) only stand on `w` tiles, all others never do.
 - `stairs` stand on the lower tile. With `left` they go up to `y - 1`, with `right` to `x - 1`.
-- A side has at most 24 tiles. When adding ground at the back, also move the `x` or `y` of all objects.
+- A side has at most 48 tiles. When adding ground at the back, also move the `x` or `y` of all objects.
 
 ## Tiles
 

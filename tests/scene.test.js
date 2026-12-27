@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
@@ -7,11 +8,31 @@ import { SIDES, SIZES, createScene, extendScene, shuffleColors } from '../public
 import { OBJECT_TYPES } from '../public/js/objects/index.js';
 import { PALETTES } from '../public/js/palettes.js';
 import { renderScene } from '../public/js/render.js';
-import { MAX_SIDE, addObject, moveObjects, placementProblem, placementWarnings, recolorObjects, removeObjects, sceneErrors, swapObjects, turnObjects } from '../public/js/scene.js';
+import { MAX_SIDE, addObject, groundDepth, groundWidth, moveObjects, placementProblem, placementWarnings, recolorObjects, removeObjects, sceneErrors, swapObjects, turnObjects } from '../public/js/scene.js';
 import { THEMES } from '../public/js/themes.js';
 
 const SEEDS = Array.from({ length: 40 }, (_, i) => i * 37);
-const everyScene = Object.keys(THEMES).flatMap((theme) => Object.keys(SIZES).flatMap((size) => SEEDS.map((seed) => ({ theme, size, seed }))));
+const XL_SEEDS = SEEDS.slice(0, 5);
+const seedsFor = (size) => (size === 'xl' ? XL_SEEDS : SEEDS);
+const everyScene = Object.keys(THEMES).flatMap((theme) => Object.keys(SIZES).flatMap((size) => seedsFor(size).map((seed) => ({ theme, size, seed }))));
+const xlScenes = everyScene.filter(({ size }) => size === 'xl').map(createScene);
+const wideScenes = xlScenes.filter(({ theme }) => !THEMES[theme].hasWalls);
+const nameOf = ({ theme, seed }) => `${theme} with seed ${seed}`;
+
+// Users come back to a scene through its seed, so these sizes always have to give the same scenes.
+const SEEDED_SIZES = ['small', 'medium', 'large'];
+const SCENE_HASHES = {
+  village: 'df0bd2f9722e5598',
+  harbor: 'd54e0804321e031a',
+  desert: '5451583aca452423',
+  room: '1d62999864397466',
+  space: '50ad46c4436eb7ae',
+};
+
+const DISTRICT_SIDE = 8;
+const MIN_DISTRICT_OBJECTS = 3;
+const TALL_HEIGHT = 1.2;
+const MAX_XL_MILLISECONDS = 3000;
 
 const meadow = {
   theme: 'village',
@@ -30,6 +51,67 @@ const meadow = {
 test('the same theme, size and seed give the same scene', () => {
   for (const settings of everyScene) {
     assert.deepEqual(createScene(settings), createScene(settings));
+  }
+});
+
+test('small, medium and large scenes never change for a seed', () => {
+  for (const [theme, expected] of Object.entries(SCENE_HASHES)) {
+    const hash = createHash('sha256');
+
+    for (const size of SEEDED_SIZES) {
+      for (const seed of SEEDS) {
+        const scene = createScene({ theme, size, seed });
+        hash.update(JSON.stringify(scene));
+        Object.keys(SIDES).forEach((side) => hash.update(JSON.stringify(extendScene(scene, side))));
+      }
+    }
+
+    assert.equal(hash.digest('hex').slice(0, 16), expected, theme);
+  }
+});
+
+test('XL scenes have 40 tiles per side and rooms 16', () => {
+  for (const scene of xlScenes) {
+    const side = THEMES[scene.theme].hasWalls ? 16 : 40;
+    assert.deepEqual([groundWidth(scene), groundDepth(scene)], [side, side], nameOf(scene));
+  }
+});
+
+test('XL scenes have objects in every district that is not mostly water or path', () => {
+  const isOpen = (tile) => !'wp.'.includes(tile);
+
+  for (const scene of xlScenes) {
+    const { ground, objects } = scene;
+
+    for (let y = 0; y < ground.length; y += DISTRICT_SIDE) {
+      for (let x = 0; x < ground.length; x += DISTRICT_SIDE) {
+        const tiles = ground.slice(y, y + DISTRICT_SIDE).flatMap((row) => [...row.slice(x, x + DISTRICT_SIDE)]);
+        const inside = objects.filter((object) => Math.floor(object.x / DISTRICT_SIDE) * DISTRICT_SIDE === x && Math.floor(object.y / DISTRICT_SIDE) * DISTRICT_SIDE === y);
+
+        if (tiles.filter(isOpen).length > tiles.length / 2) {
+          assert.ok(inside.length >= MIN_DISTRICT_OBJECTS, `${nameOf(scene)} has ${inside.length} objects at ${x},${y}`);
+        }
+      }
+    }
+  }
+});
+
+test('XL scenes mix tall and low objects from back to front', () => {
+  for (const scene of wideScenes) {
+    const middle = (groundWidth(scene) + groundDepth(scene)) / 2;
+    const tall = scene.objects.filter(({ type }) => OBJECT_TYPES[type].height > TALL_HEIGHT);
+    const low = scene.objects.filter(({ type }) => OBJECT_TYPES[type].height <= TALL_HEIGHT);
+
+    assert.ok(tall.filter(({ x, y }) => x + y >= middle).length > tall.length / 4, `tall objects of ${nameOf(scene)}`);
+    assert.ok(low.filter(({ x, y }) => x + y < middle).length > low.length / 4, `low objects of ${nameOf(scene)}`);
+  }
+});
+
+test('XL scenes are generated and extended quickly', () => {
+  for (const theme of Object.keys(THEMES)) {
+    const start = performance.now();
+    extendScene(createScene({ theme, size: 'xl', seed: 1 }), 'backLeft');
+    assert.ok(performance.now() - start < MAX_XL_MILLISECONDS, theme);
   }
 });
 
@@ -71,7 +153,7 @@ test('extending stops at the maximum size', () => {
   }
 
   assert.equal(scene.ground[0].length, MAX_SIDE);
-  assert.equal(steps, 6);
+  assert.equal(steps, 18);
 });
 
 test('new colors keep the layout', () => {

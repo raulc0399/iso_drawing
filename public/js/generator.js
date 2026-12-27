@@ -1,7 +1,9 @@
-import { OBJECT_TYPES } from './objects/index.js';
+import { placeInDistricts } from './districts.js';
+import { transpose } from './layout-tools.js';
 import { PALETTES } from './palettes.js';
+import { occupancyOf, placeObjects } from './placing.js';
 import { createRandom } from './random.js';
-import { FACINGS, MAX_SIDE, addObject, colorsFor, groundDepth, groundWidth, levelAt, placementProblem, tileAt } from './scene.js';
+import { MAX_SIDE, addObject, cellsOf, colorsFor, groundDepth, groundWidth, levelAt, placementProblem, tileAt } from './scene.js';
 import { EMPTY_TILE } from './terrain.js';
 import { THEMES } from './themes.js';
 
@@ -9,43 +11,16 @@ export const SIZES = {
   small: { label: 'Small', side: 6 },
   medium: { label: 'Medium', side: 8 },
   large: { label: 'Large', side: 12 },
+  xl: { label: 'XL', side: 40, hasDistricts: true },
 };
 
 export const EXTEND_STEP = 2;
 
-const PATH_TILE = 'p';
-const COUNT_BASE_AREA = 64;
-const TALL_HEIGHT = 1.2;
+const ROAD_TILES = 'pa';
+const EXTRA_STAIRS = 5;
 
 function toRows(cells) {
   return cells.map((row) => row.join(''));
-}
-
-function spotsFor(scene, type, facing, { on, atWall }, area) {
-  const spots = [];
-
-  for (let y = area.y; y < area.y + area.d; y++) {
-    for (let x = area.x; x < area.x + area.w; x++) {
-      const tile = tileAt(scene, x, y);
-      const isWrongTile = on ? !on.includes(tile) : tile === PATH_TILE;
-      const isAwayFromWall = atWall && (facing === 'left' ? y : x) !== 0;
-
-      if (!isWrongTile && !isAwayFromWall && !placementProblem(scene, { type, x, y, facing })) {
-        spots.push({ x, y, facing });
-      }
-    }
-  }
-
-  return spots;
-}
-
-// Tall objects prefer the back, low ones the front, so they stay visible.
-function pickSpot(scene, type, spots, random) {
-  const reach = groundWidth(scene) + groundDepth(scene);
-  const preference = OBJECT_TYPES[type].height > TALL_HEIGHT ? -0.9 : 0.5;
-  const scored = spots.map((spot) => ({ spot, score: random.next() + (preference * (spot.x + spot.y)) / reach }));
-
-  return scored.reduce((best, candidate) => (candidate.score > best.score ? candidate : best)).spot;
 }
 
 function placeStairs(scene, random) {
@@ -57,47 +32,35 @@ function placeStairs(scene, random) {
         const isStep = tileAt(scene, backX, backY) !== EMPTY_TILE && levelAt(scene, backX, backY) === levelAt(scene, x, y) + 1;
 
         if (isStep && !placementProblem(scene, { type: 'stairs', x, y, facing })) {
-          spots.push({ x, y, facing, isOnPath: tileAt(scene, x, y) === PATH_TILE && tileAt(scene, backX, backY) === PATH_TILE });
+          spots.push({ x, y, facing, isOnPath: [tileAt(scene, x, y), tileAt(scene, backX, backY)].every((tile) => ROAD_TILES.includes(tile)) });
         }
       }
     }
   }
 
   const pathSpots = spots.filter(({ isOnPath }) => isOnPath);
-  const chosen = pathSpots.length || !spots.length ? pathSpots : [random.pick(spots)];
+  const extraCount = SIZES[scene.size]?.hasDistricts ? EXTRA_STAIRS : Number(!pathSpots.length);
+  const extraSpots = spots.length ? Array.from({ length: extraCount }, () => random.pick(spots)) : [];
 
-  return chosen.reduce((current, { x, y, facing }) => addObject(current, { type: 'stairs', x, y, facing }) ?? current, scene);
+  return [...pathSpots, ...extraSpots].reduce((current, { x, y, facing }) => addObject(current, { type: 'stairs', x, y, facing }) ?? current, scene);
 }
 
 function placeThemeObjects(scene, random, area) {
-  let filled = scene;
+  const { objects, districts = [objects] } = THEMES[scene.theme];
+  const occupancy = occupancyOf(scene);
 
-  for (const [type, average, options = {}] of THEMES[scene.theme].objects) {
-    const expected = (average * area.w * area.d) / COUNT_BASE_AREA;
-    const count = Math.floor(expected + random.next());
-
-    for (let i = 0; i < count; i++) {
-      const firstFacing = random.pick(FACINGS);
-      const facings = [firstFacing, ...FACINGS.filter((facing) => facing !== firstFacing)];
-      const spots = facings.map((facing) => spotsFor(filled, type, facing, options, area)).find(({ length }) => length > 0);
-
-      if (!spots) {
-        break;
-      }
-
-      const spot = pickSpot(filled, type, spots, random);
-      const color = random.integer(0, colorsFor(filled, type).length - 1);
-      filled = addObject(filled, { type, ...spot, color });
-    }
+  if (SIZES[scene.size]?.hasDistricts) {
+    return placeInDistricts(scene, random, districts, area, occupancy);
   }
 
-  return filled;
+  return placeObjects(scene, random, objects, { cells: cellsOf(area), reach: groundWidth(scene) + groundDepth(scene), occupancy });
 }
 
 export function createScene({ theme, size, seed }) {
   const random = createRandom(seed);
-  const { side } = SIZES[size];
-  const { ground, levels } = THEMES[theme].layout(random, side);
+  const { layout, xlLayout = layout, xlSide = SIZES.xl.side } = THEMES[theme];
+  const side = size === 'xl' ? xlSide : SIZES[size].side;
+  const { ground, levels } = (size === 'xl' ? xlLayout : layout)(random, side);
   const palette = random.pick(Object.keys(PALETTES[theme]));
   const empty = { theme, size, seed, palette, time: 'day', ground: toRows(ground), levels: toRows(levels), objects: [] };
 
@@ -127,7 +90,6 @@ function extendLine(tiles, levels) {
   };
 }
 
-const transpose = (rows) => rows[0].map((_, x) => rows.map((row) => row[x]));
 const reverseRows = (rows) => rows.map((row) => [...row].reverse());
 const keepRows = (rows) => rows;
 

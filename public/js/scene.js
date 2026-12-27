@@ -4,7 +4,7 @@ import { EMPTY_TILE, LEVEL_HEIGHT, MAX_LEVEL, TILES, WATER_DEPTH, WATER_TILE } f
 
 export const FACINGS = ['left', 'right'];
 export const TIMES = ['day', 'night'];
-export const MAX_SIDE = 24;
+export const MAX_SIDE = 48;
 
 export function groundWidth(scene) {
   return scene.ground[0].length;
@@ -45,10 +45,9 @@ function isOverlapping(a, b) {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.d && b.y < a.y + a.d;
 }
 
-// Returns why the object does not fit at its position, or null when it fits.
-export function placementProblem(scene, object, ignoredIds = []) {
-  const footprint = footprintOf(object);
-  const cells = cellsOf(footprint);
+// Returns why the ground does not fit the object, or null when it fits.
+export function groundProblem(scene, object) {
+  const cells = cellsOf(footprintOf(object));
   const needsWater = OBJECT_TYPES[object.type].surface === 'water';
 
   if (cells.some(([x, y]) => tileAt(scene, x, y) === EMPTY_TILE)) {
@@ -63,6 +62,18 @@ export function placementProblem(scene, object, ignoredIds = []) {
     return 'stands on ground with different levels';
   }
 
+  return null;
+}
+
+// Returns why the object does not fit at its position, or null when it fits.
+export function placementProblem(scene, object, ignoredIds = []) {
+  const problem = groundProblem(scene, object);
+
+  if (problem) {
+    return problem;
+  }
+
+  const footprint = footprintOf(object);
   const blocker = scene.objects.find((other) => other.id !== object.id && !ignoredIds.includes(other.id) && isOverlapping(footprint, footprintOf(other)));
 
   return blocker ? `overlaps ${blocker.id}` : null;
