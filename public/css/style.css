@@ -235,6 +235,11 @@ fieldset {
   padding-inline: 4px;
 }
 
+.choices.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
 .choices.column {
   flex-direction: column;
 }
@@ -244,6 +249,10 @@ fieldset {
   align-items: center;
   justify-content: space-between;
   padding-inline: 11px;
+}
+
+.choices + .hint {
+  margin-top: 6px;
 }
 
 #palettes + button {
@@ -330,9 +339,14 @@ fieldset {
   background: var(--stage, #d5e3e6);
 }
 
-.stage {
+.stage-frame {
+  position: relative;
   flex: 1;
   min-height: 0;
+}
+
+.stage {
+  height: 100%;
   touch-action: none;
   user-select: none;
 }
@@ -354,6 +368,35 @@ fieldset {
 
 body.is-drawing .stage [data-id] {
   cursor: default;
+}
+
+/* Marks stay visible in a big scene and thin when zoomed in. */
+.marks path,
+.preview path {
+  vector-effect: non-scaling-stroke;
+}
+
+.stage.is-panning,
+body.is-drawing .stage.is-panning [data-id] {
+  cursor: grabbing;
+}
+
+.zoom {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  gap: 6px;
+}
+
+.zoom button {
+  min-width: 34px;
+}
+
+/* The scene behind the button must not shine through. */
+.zoom button:disabled {
+  opacity: 1;
+  color: var(--ink-soft);
 }
 
 .toast {

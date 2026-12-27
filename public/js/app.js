@@ -19,12 +19,13 @@ const ARROW_MOVES = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1],
 const TIME_LABELS = { day: 'Day', night: 'Night' };
 const GROUP_LABELS = { nature: 'Nature and streets' };
 const DEFAULT_SIZE = 'medium';
+const ZOOM_STEP = 1.5;
 
 const byId = (id) => document.getElementById(id);
 const onClick = (id, handler) => byId(id).addEventListener('click', handler);
 
 const editor = new Editor(update);
-const stage = new Stage(byId('stage'), editor, { onPlace: placeObject });
+const stage = new Stage(byId('stage'), editor, { onPlace: placeObject, onView: updateZoom });
 const guide = new GuideView(stage);
 const claudeBox = new ClaudeBox(editor, {
   ensureSaved,
@@ -54,7 +55,7 @@ function suggestedName() {
 
 function generate(settings) {
   const { theme, size } = editor.scene ?? { theme: Object.keys(THEMES)[0], size: DEFAULT_SIZE };
-  editor.change(createScene({ theme, size, seed: randomSeed(), ...settings }), { name: null, markedIds: [] });
+  editor.open(createScene({ theme, size, seed: randomSeed(), ...settings }), null);
 }
 
 function extend(side) {
@@ -159,7 +160,7 @@ async function save() {
 
 function openScene(name, scene) {
   editor.markSaved(name, scene);
-  editor.change(scene, { name, markedIds: [] });
+  editor.open(scene, name);
 }
 
 // Claude, or a text editor, changed a scene file.
@@ -208,6 +209,7 @@ function setDrawing(isDrawing) {
   if (isDrawing) {
     guide.start(editor.scene);
   } else {
+    guide.stop();
     stage.unlock();
     update();
   }
@@ -335,6 +337,15 @@ function updateTime() {
   document.body.classList.toggle('is-night', editor.scene.time === 'night' && !document.body.classList.contains('is-drawing'));
 }
 
+function updateZoom() {
+  byId('zoom-out').disabled = stage.isFitted;
+  byId('zoom-in').disabled = stage.isClosest;
+
+  if (document.body.classList.contains('is-drawing')) {
+    guide.followView();
+  }
+}
+
 function update() {
   const { name, isSaved, canUndo } = editor;
   byId('scene-name').textContent = suggestedName();
@@ -416,6 +427,9 @@ function connectControls() {
   onClick('open-library', reportErrors(() => openLibrary(openScene)));
   onClick('start-drawing', () => setDrawing(true));
   onClick('stop-drawing', () => setDrawing(false));
+  onClick('zoom-in', () => stage.zoomBy(ZOOM_STEP));
+  onClick('zoom-out', () => stage.zoomBy(1 / ZOOM_STEP));
+  onClick('zoom-fit', () => stage.fit());
   onClick('new-colors', () => editor.change(shuffleColors(editor.scene, randomSeed())));
   onClick('turn', () => changeMarked(turnObjects));
   onClick('delete', () => changeMarked(removeObjects));

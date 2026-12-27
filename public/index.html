@@ -33,7 +33,7 @@
 
     <fieldset>
       <legend>Size</legend>
-      <div id="sizes" class="choices"></div>
+      <div id="sizes" class="choices grid"></div>
     </fieldset>
 
     <form id="seed-form">
@@ -67,7 +67,14 @@
   </aside>
 
   <main class="stage-area">
-    <div id="stage" class="stage"></div>
+    <div class="stage-frame">
+      <div id="stage" class="stage"></div>
+      <div class="zoom" role="group" aria-label="Zoom">
+        <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+        <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+        <button id="zoom-fit" type="button" aria-label="Fit whole scene">Fit</button>
+      </div>
+    </div>
     <p id="toast" class="toast" role="status" hidden></p>
 
     <form id="claude-form" class="claude edit-only">
@@ -118,6 +125,7 @@
     <fieldset>
       <legend>Objects to draw</legend>
       <div id="guide-counts" class="choices"></div>
+      <p class="hint">Zoom in to draw only a part of the scene.</p>
     </fieldset>
 
     <fieldset>

@@ -9,6 +9,9 @@ export class Editor {
     this.markedIds = [];
     this.undoSteps = [];
     this.savedTexts = new Map();
+    // Tells another scene from a change of the same one.
+    this.sceneNumber = 0;
+    this.sceneCount = 0;
   }
 
   get isSaved() {
@@ -19,19 +22,33 @@ export class Editor {
     return this.undoSteps.length > 0;
   }
 
-  change(scene, { name = this.name, markedIds = this.markedIds } = {}) {
-    if (this.scene) {
-      this.undoSteps.push({ name: this.name, scene: this.scene });
+  // Shows another scene.
+  open(scene, name) {
+    this.addUndoStep();
+    this.sceneCount++;
+    this.sceneNumber = this.sceneCount;
+    this.show(scene, name, []);
+  }
+
+  change(scene, { markedIds = this.markedIds } = {}) {
+    this.addUndoStep();
+    this.show(scene, this.name, markedIds);
+  }
+
+  addUndoStep() {
+    const { name, scene, sceneNumber } = this;
+
+    if (scene) {
+      this.undoSteps.push({ name, scene, sceneNumber });
       this.undoSteps.splice(0, this.undoSteps.length - MAX_UNDO_STEPS);
     }
-
-    this.show(scene, name, markedIds);
   }
 
   undo() {
     const step = this.undoSteps.pop();
 
     if (step) {
+      this.sceneNumber = step.sceneNumber;
       this.show(step.scene, step.name, this.markedIds);
     }
   }
