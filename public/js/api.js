@@ -23,6 +23,7 @@ export const api = {
   createScene: (name, scene) => request(scenePath(name), 'POST', scene),
   updateScene: (name, scene) => request(scenePath(name), 'PUT', scene),
   claudeStatus: () => request('/api/claude'),
+  startClaude: () => request('/api/claude/start', 'POST'),
   sendPrompt: (prompt) => request('/api/claude/prompts', 'POST', prompt),
 };
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -9,11 +9,25 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { createScene } from '../public/js/generator.js';
 import { createServer } from '../server.js';
-import { ClaudeTerminal, buildMessage } from '../server/claude-terminal.js';
+import { ClaudeTerminalError, ClaudeTerminal, buildMessage } from '../server/claude-terminal.js';
 import { SceneStore } from '../server/scene-store.js';
 
 const directory = mkdtempSync(path.join(tmpdir(), 'iso-scenes-'));
-const claude = { isOn: true, messages: [], isRunning: async () => claude.isOn, send: async (message) => claude.messages.push(message) };
+const claude = {
+  isOn: true,
+  startError: null,
+  messages: [],
+  isRunning: async () => claude.isOn,
+  send: async (message) => claude.messages.push(message),
+  start: async () => {
+    if (claude.startError) {
+      throw claude.startError;
+    }
+
+    claude.isOn = true;
+  },
+};
+const isTmuxAvailable = spawnSync('tmux', ['-V']).status === 0;
 const scene = createScene({ theme: 'harbor', size: 'small', seed: 7 });
 let server;
 let port;
@@ -88,6 +102,22 @@ test('prompts reach Claude with the file and the marked objects', async () => {
   claude.isOn = true;
 });
 
+test('the app can start Claude', async () => {
+  claude.isOn = false;
+  assert.equal((await call('POST', '/api/claude/start', { headers: { Origin: 'https://example.com' } })).status, 403);
+  assert.equal((await call('GET', '/api/claude')).json().isRunning, false);
+
+  assert.equal((await call('POST', '/api/claude/start')).status, 200);
+  assert.equal((await call('GET', '/api/claude')).json().isRunning, true);
+
+  claude.startError = new ClaudeTerminalError('Claude is waiting for you.');
+  const response = await call('POST', '/api/claude/start');
+  claude.startError = null;
+
+  assert.equal(response.status, 503);
+  assert.equal(response.json().error, 'Claude is waiting for you.');
+});
+
 test('a message is always one plain line', () => {
   const message = buildMessage({ name: 'a', markedIds: ['x\u001b[A'], request: '!ls\nsecond\u0003 line' });
 
@@ -134,4 +164,76 @@ test('the terminal link types into the right tmux session', async (t) => {
   } finally {
     execFileSync('tmux', ['kill-session', '-t', `=${session}`]);
   }
+});
+
+// Runs a harmless shell script in place of Claude, in a tmux session of its own.
+async function withStandIn(name, script, options, check) {
+  const session = `iso-test-${name}-${process.pid}`;
+
+  try {
+    await check(new ClaudeTerminal(session, 'sh', { args: ['-c', script], ...options }), session);
+  } finally {
+    spawnSync('tmux', ['kill-session', '-t', `=${session}`]);
+  }
+}
+
+const panePids = (session) => execFileSync('tmux', ['list-panes', '-s', '-t', `=${session}:`, '-F', '#{pane_pid}'], { encoding: 'utf8' });
+
+test('Claude starts once and is ready afterwards', { skip: !isTmuxAvailable }, async () => {
+  await withStandIn('start', 'sleep 0.5; echo "accept edits on"; read line', {}, async (terminal, session) => {
+    assert.equal(await terminal.isRunning(), false);
+
+    await Promise.all([terminal.start(), terminal.start()]);
+    const pids = panePids(session);
+    const screen = execFileSync('tmux', ['capture-pane', '-p', '-t', `=${session}:`], { encoding: 'utf8' });
+
+    assert.equal(await terminal.isRunning(), true);
+    assert.match(screen, /accept edits on/);
+
+    await terminal.start();
+    assert.equal(panePids(session), pids);
+  });
+});
+
+test('two processes can start Claude at the same time', { skip: !isTmuxAvailable }, async () => {
+  await withStandIn('race', 'echo "accept edits on"; read line', {}, async (terminal, session) => {
+    const other = new ClaudeTerminal(session, 'sh', { args: terminal.args });
+
+    await Promise.all([terminal.openSession(), other.openSession()]);
+    assert.equal(panePids(session).trim().split('\n').length, 1);
+  });
+});
+
+test('a start that waits for the user says so and keeps the terminal open', { skip: !isTmuxAvailable }, async () => {
+  await withStandIn('wait', 'echo "Do you trust this folder?"; read line', { readyTimeoutMs: 500 }, async (terminal) => {
+    await assert.rejects(terminal.start(), (error) => error instanceof ClaudeTerminalError && /waiting.*npm run claude/.test(error.message));
+    assert.equal(await terminal.isRunning(), true);
+  });
+});
+
+test('a start that ends right away fails without waiting', { skip: !isTmuxAvailable }, async () => {
+  await withStandIn('end', 'exit 1', {}, async (terminal) => {
+    await assert.rejects(terminal.start(), (error) => error instanceof ClaudeTerminalError && /closed/.test(error.message));
+  });
+});
+
+test('a prompt never answers a question that Claude is asking', { skip: !isTmuxAvailable }, async () => {
+  const answer = path.join(directory, 'answer.txt');
+  const script = `echo "Do you want to proceed?"; echo " ❯ 1. Yes"; echo "   2. No"; read line; echo "answered" > ${answer}; sleep 5`;
+
+  await withStandIn('question', script, {}, async (terminal) => {
+    await terminal.openSession();
+    await delay(300);
+
+    await assert.rejects(terminal.send('Request: add a tree'), (error) => error instanceof ClaudeTerminalError && /question.*npm run claude/.test(error.message));
+    await delay(200);
+    assert.equal(existsSync(answer), false);
+  });
+});
+
+test('the terminal opens inside and outside tmux', () => {
+  const terminal = new ClaudeTerminal('iso-view');
+
+  assert.deepEqual(terminal.viewArguments({ isInsideTmux: true }), ['switch-client', '-t', '=iso-view:']);
+  assert.deepEqual(terminal.viewArguments({ isInsideTmux: false }), ['-u', 'attach-session', '-t', '=iso-view:']);
 });

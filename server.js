@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { sceneErrors } from './public/js/scene.js';
-import { ClaudeTerminal, buildMessage } from './server/claude-terminal.js';
+import { ClaudeTerminalError, ClaudeTerminal, buildMessage } from './server/claude-terminal.js';
 import { SceneExistsError, SceneStore, isSceneName } from './server/scene-store.js';
 
 const DEFAULT_PORT = 4173;
@@ -119,6 +119,12 @@ export function createServer({ store, claude }) {
     return sendJson(response, 202, {});
   }
 
+  async function handleStart(response) {
+    await claude.start();
+
+    return sendJson(response, 200, {});
+  }
+
   function handleEvents(request, response) {
     response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
     response.write('\n');
@@ -144,6 +150,8 @@ export function createServer({ store, claude }) {
         return handleEvents(request, response);
       case 'GET /api/claude':
         return sendJson(response, 200, { isRunning: await claude.isRunning() });
+      case 'POST /api/claude/start':
+        return handleStart(response);
       case 'POST /api/claude/prompts':
         return handlePrompt(request, response);
       default:
@@ -159,6 +167,10 @@ export function createServer({ store, claude }) {
     route(request, response).catch((error) => {
       if (error instanceof SceneExistsError) {
         return sendJson(response, 409, { error: 'A scene with this name already exists.' });
+      }
+
+      if (error instanceof ClaudeTerminalError) {
+        return sendJson(response, 503, { error: error.message });
       }
 
       if (!(error instanceof RequestError)) {

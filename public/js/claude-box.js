@@ -2,7 +2,7 @@ import { api } from './api.js';
 
 const byId = (id) => document.getElementById(id);
 const STATUS_INTERVAL_MS = 5000;
-const START_COMMAND = 'npm run claude';
+const VIEW_COMMAND = 'npm run claude';
 
 // Prompt box that types into Claude's terminal. Only this box depends on Claude running.
 export class ClaudeBox {
@@ -11,11 +11,13 @@ export class ClaudeBox {
     this.ensureSaved = ensureSaved;
     this.onSent = onSent;
     this.onError = onError;
+    this.isStarting = false;
 
     byId('claude-form').addEventListener('submit', (event) => {
       event.preventDefault();
       this.send();
     });
+    byId('claude-start').addEventListener('click', () => this.start());
 
     this.checkStatus();
     setInterval(() => this.checkStatus(), STATUS_INTERVAL_MS);
@@ -28,12 +30,37 @@ export class ClaudeBox {
 
   async checkStatus() {
     const isRunning = await api.claudeStatus().then((status) => status.isRunning, () => false);
-    const status = byId('claude-status');
+
+    // A start shows its own status until it is done.
+    if (this.isStarting) {
+      return;
+    }
+
+    this.showStatus({ isRunning, message: isRunning ? `Watch Claude in a terminal: <code>${VIEW_COMMAND}</code>` : 'Claude is not running.' });
+  }
+
+  showStatus({ isRunning, message }) {
+    const startButton = byId('claude-start');
 
     byId('claude-request').disabled = !isRunning;
     byId('claude-send').disabled = !isRunning;
-    status.hidden = isRunning;
-    status.innerHTML = `Claude is not running. Start it in a terminal in the container: <code>${START_COMMAND}</code>`;
+    byId('claude-status').innerHTML = message;
+    startButton.hidden = isRunning;
+    startButton.disabled = this.isStarting;
+  }
+
+  async start() {
+    this.isStarting = true;
+    this.showStatus({ isRunning: false, message: 'Claude is starting…' });
+
+    try {
+      await api.startClaude();
+    } catch (error) {
+      this.onError(error);
+    }
+
+    this.isStarting = false;
+    await this.checkStatus();
   }
 
   async send() {
