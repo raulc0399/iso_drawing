@@ -2,7 +2,9 @@ import { isoGridPath, UNIT } from './iso.js';
 import { OBJECT_TYPES } from './objects/index.js';
 import { boundsOf, boxParts, hatchDefs, inkStyle, paintScene, PAPER, svgDocument } from './render.js';
 
-export const OBJECT_COUNTS = [3, 6, 12];
+export const ALL_OBJECTS = Infinity;
+export const OBJECT_COUNTS = [3, 6, 12, ALL_OBJECTS];
+export const DEFAULT_OBJECT_COUNT = ALL_OBJECTS;
 
 const INK = '#22305c';
 const EARLIER_INK = '#9aa5c4';

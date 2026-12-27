@@ -1,15 +1,14 @@
-import { GUIDE_STEPS, OBJECT_COUNTS, renderGridSheet, renderGuideStep, renderTraceSheet, simplifyScene } from './draw-guide.js';
+import { ALL_OBJECTS, DEFAULT_OBJECT_COUNT, GUIDE_STEPS, OBJECT_COUNTS, renderGridSheet, renderGuideStep, renderTraceSheet, simplifyScene } from './draw-guide.js';
 import { printSheet } from './export.js';
 import { PAPER, renderScene } from './render.js';
 
 const byId = (id) => document.getElementById(id);
-const DEFAULT_COUNT = 6;
 
 // "Draw it": shows the scene as steps to copy onto paper.
 export class GuideView {
   constructor(stage) {
     this.stage = stage;
-    this.count = DEFAULT_COUNT;
+    this.count = DEFAULT_OBJECT_COUNT;
     this.stepIndex = 0;
 
     byId('guide-steps').replaceChildren(...GUIDE_STEPS.map(({ title }, i) => {
@@ -18,7 +17,7 @@ export class GuideView {
 
       return item;
     }));
-    byId('guide-counts').replaceChildren(...OBJECT_COUNTS.map((count) => this.createButton(count, () => this.setCount(count))));
+    byId('guide-counts').replaceChildren(...OBJECT_COUNTS.map((count) => this.createButton(count === ALL_OBJECTS ? 'All' : count, () => this.setCount(count))));
 
     byId('guide-back').addEventListener('click', () => this.goTo(this.stepIndex - 1));
     byId('guide-next').addEventListener('click', () => this.goTo(this.stepIndex + 1));

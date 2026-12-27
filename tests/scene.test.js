@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { OBJECT_COUNTS, GUIDE_STEPS, renderGuideStep, simplifyScene } from '../public/js/draw-guide.js';
+import { DEFAULT_OBJECT_COUNT, OBJECT_COUNTS, GUIDE_STEPS, renderGuideStep, simplifyScene } from '../public/js/draw-guide.js';
 import { SIDES, SIZES, createScene, extendScene, shuffleColors } from '../public/js/generator.js';
 import { OBJECT_TYPES } from '../public/js/objects/index.js';
 import { PALETTES } from '../public/js/palettes.js';
@@ -136,11 +136,18 @@ test('every object type and drawing step renders without broken numbers', () => 
   }
 });
 
+test('the drawing steps show every object of the scene by default', () => {
+  for (const settings of everyScene) {
+    const scene = createScene(settings);
+    assert.deepEqual(simplifyScene(scene, DEFAULT_OBJECT_COUNT), scene, JSON.stringify(settings));
+  }
+});
+
 test('an easier drawing keeps the biggest objects', () => {
   const scene = createScene({ theme: 'village', size: 'large', seed: 3 });
 
   for (const count of OBJECT_COUNTS) {
-    assert.equal(simplifyScene(scene, count).objects.length, count);
+    assert.equal(simplifyScene(scene, count).objects.length, Math.min(count, scene.objects.length));
   }
 
   assert.deepEqual(simplifyScene(meadow, 1).objects.map(({ id }) => id), ['house-1']);
